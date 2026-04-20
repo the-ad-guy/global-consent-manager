@@ -1,5 +1,5 @@
 homepage: "https://github.com/the-ad-guy/global-consent-manager"
 documentation: "https://github.com/the-ad-guy/global-consent-manager/blob/main/README.md"
 versions:
-  - sha: 1f1e9e21caf0797be30094e5e6fe2abff62cac46
+  - sha: 40f8f4893174363334f228937ba4c5a3248dfa46
     changeNotes: "Initial release — Consent Mode v2 (Google + Microsoft UET + Clarity), GPC detection via Custom JS variable, YPC opt-out cookie, regional default overrides with eea/gdpr/us-privacy tokens."
