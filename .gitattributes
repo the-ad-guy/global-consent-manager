@@ -1,0 +1,5 @@
+# Enforce LF line endings on all text files — protects the LICENSE hash
+# that Google's gallery validator checks against.
+* text=auto eol=lf
+
+LICENSE text eol=lf
