@@ -1,0 +1,550 @@
+<script>
+(function () {
+  // ============== CUSTOMIZATION ==============
+  // Leave color/font fields empty ('') to auto-detect from the site.
+  // Leave mobile position fields empty to inherit the desktop values.
+
+  var OVERLAY_MODE       = true;        // true  = pill floats over the existing footer
+                                        // false = pill takes its own row below the footer
+
+  // ---- Desktop position ----
+  var POSITION_H         = 'left';      // 'left' | 'center' | 'right'
+  var POSITION_V         = 'bottom';    // 'bottom' | 'top' (only applies in OVERLAY_MODE)
+
+  // ---- Mobile position (optional) ----
+  var MOBILE_POSITION_H  = 'center';    // '' = inherit desktop; else 'left' | 'center' | 'right'
+  var MOBILE_POSITION_V  = '';          // '' = inherit desktop; else 'bottom' | 'top'
+  var MOBILE_BREAKPOINT  = '768px';     // max-width below which mobile rules apply
+
+  // ---- Edge offsets (overlay mode only) ----
+  var EDGE_OFFSET_H      = '16px';      // distance from left OR right edge
+  var EDGE_OFFSET_V      = '16px';      // distance from bottom OR top edge
+
+  // ---- Mobile edge offsets (optional) ----
+  var MOBILE_EDGE_OFFSET_H = '';        // '' = inherit desktop
+  var MOBILE_EDGE_OFFSET_V = '';        // '' = inherit desktop
+
+  // ---- Visual style ----
+  var STYLE              = 'button';    // 'button' = CTA pill | 'text' = plain underlined link
+
+  // Bar / wrapper colors — applies to the matched bar in STACKED mode
+  // (ignored in OVERLAY_MODE where the bar is transparent over the footer).
+  var BG_COLOR           = '';          // '' = match site footer color; else '#1f2937', 'rgb(...)'
+  var TEXT_COLOR         = '';          // '' = auto-contrast; else any CSS color
+
+  // Button colors — only apply when STYLE = 'button'. Separate from bar.
+  // Defaults: overlay mode → matches footer. Stacked mode → inverts the bar
+  // (so the button stands out visibly against the matched bar).
+  var BUTTON_BG_COLOR    = '';          // '' = auto; else any CSS color
+  var BUTTON_TEXT_COLOR  = '';          // '' = auto-contrast on button bg
+
+  var FONT_FAMILY        = '';          // '' = match site's body font; else any CSS font-family
+  var FONT_SIZE          = '13px';
+  var FONT_WEIGHT        = '400';       // '400'/'500'/'600'/'700'
+  var BORDER_RADIUS      = '24px';      // button only: '24px' = pill; '6px' = rounded rect; '0' = square
+  var PADDING            = '8px 18px';  // button only
+  var LINK_TEXT          = 'Your Privacy Choices';
+
+  // ============== BEHAVIOR ==============
+  var COOKIE_NAME    = 'consent_optout';
+  var STORAGE_KEY    = 'consent_optout';
+  var EVENT_NAME     = 'consent_update';
+  var COOKIE_MAX_AGE = 31536000;
+
+  // ============== INTERNALS ==============
+  if (document.getElementById('privacy-choices-link')) return;
+
+  // Resolve mobile overrides (fall back to desktop)
+  var mobileH       = MOBILE_POSITION_H     || POSITION_H;
+  var mobileV       = MOBILE_POSITION_V     || POSITION_V;
+  var mobileOffsetH = MOBILE_EDGE_OFFSET_H  || EDGE_OFFSET_H;
+  var mobileOffsetV = MOBILE_EDGE_OFFSET_V  || EDGE_OFFSET_V;
+
+  // Whether a media query is needed (only if any mobile value differs from desktop)
+  var needsMobileOverride =
+    (mobileH !== POSITION_H) ||
+    (mobileV !== POSITION_V) ||
+    (mobileOffsetH !== EDGE_OFFSET_H) ||
+    (mobileOffsetV !== EDGE_OFFSET_V);
+
+  var FOOTER_SELECTORS = [
+    'footer',
+    '[role="contentinfo"]',
+    '.site-footer',
+    '#site-footer',
+    '.page-footer',
+    '#page-footer',
+    '.footer',
+    '#footer'
+  ];
+
+  function findFooter() {
+    for (var i = 0; i < FOOTER_SELECTORS.length; i++) {
+      var matches = document.querySelectorAll(FOOTER_SELECTORS[i]);
+      if (matches.length) return matches[matches.length - 1];
+    }
+    var fuzzy = document.querySelectorAll(
+      '[id*="footer" i], [class*="footer" i]'
+    );
+    if (fuzzy.length) return fuzzy[fuzzy.length - 1];
+    return null;
+  }
+
+  function isTransparent(color) {
+    if (!color) return true;
+    if (color === 'transparent') return true;
+    if (color === 'rgba(0, 0, 0, 0)') return true;
+    return false;
+  }
+
+  function findColorSource(root) {
+    if (!root) return null;
+    var all = root.querySelectorAll('*');
+    var last = null;
+    for (var i = 0; i < all.length; i++) {
+      if (!isTransparent(window.getComputedStyle(all[i]).backgroundColor)) last = all[i];
+    }
+    if (last) return last;
+    if (!isTransparent(window.getComputedStyle(root).backgroundColor)) return root;
+    return null;
+  }
+
+  function parseRgb(color) {
+    if (!color) return null;
+    var parts = color.match(/(\d+(\.\d+)?)/g);
+    if (!parts || parts.length < 3) return null;
+    return {
+      r: parseFloat(parts[0]),
+      g: parseFloat(parts[1]),
+      b: parseFloat(parts[2])
+    };
+  }
+
+  function contrastColor(bgColor) {
+    var rgb = parseRgb(bgColor);
+    if (!rgb) return '#ffffff';
+    var yiq = (rgb.r * 299 + rgb.g * 587 + rgb.b * 114) / 1000;
+    return yiq > 140 ? '#1a1a1a' : '#ffffff';
+  }
+
+  // Build the absolute-positioning CSS for overlay mode given horizontal
+  // and vertical alignment plus independent H/V offsets. Resets opposite
+  // edge to 'auto' so overrides work cleanly in media queries.
+  function overlayPositionCss(h, v, offsetH, offsetV) {
+    var rules = [];
+    if (h === 'center') {
+      rules.push('left: 50%;');
+      rules.push('right: auto;');
+      rules.push('transform: translateX(-50%);');
+    } else if (h === 'right') {
+      rules.push('right: ' + offsetH + ';');
+      rules.push('left: auto;');
+      rules.push('transform: none;');
+    } else {
+      rules.push('left: ' + offsetH + ';');
+      rules.push('right: auto;');
+      rules.push('transform: none;');
+    }
+    if (v === 'top') {
+      rules.push('top: ' + offsetV + ';');
+      rules.push('bottom: auto;');
+    } else {
+      rules.push('bottom: ' + offsetV + ';');
+      rules.push('top: auto;');
+    }
+    return rules.join(' ');
+  }
+
+  // Build text-align CSS for stacked mode (horizontal only — vertical doesn't
+  // apply to document flow).
+  function stackedHorizontalCss(h) {
+    var map = { left: 'left', center: 'center', right: 'right' };
+    return 'text-align: ' + (map[h] || 'left') + ';';
+  }
+
+  function inject() {
+    if (document.getElementById('privacy-choices-link')) return;
+
+    var footer = findFooter();
+
+    // Resolve auto-detected defaults
+    var resolvedBg = BG_COLOR;
+    var resolvedFg = TEXT_COLOR;
+    var resolvedFont = FONT_FAMILY;
+
+    if (!resolvedBg) {
+      var colorSource = findColorSource(footer);
+      resolvedBg = colorSource
+        ? window.getComputedStyle(colorSource).backgroundColor
+        : 'rgba(31, 41, 55, 0.92)';
+    }
+    if (!resolvedFg) resolvedFg = contrastColor(resolvedBg);
+    if (!resolvedFont) {
+      resolvedFont = window.getComputedStyle(document.body).fontFamily
+        || '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    }
+
+    // In stacked mode (no overlay), the wrapper ALWAYS uses the matched
+    // footer color so it visually extends the footer — regardless of STYLE.
+    // In overlay mode, the wrapper is transparent (pill/text floats over
+    // the existing footer).
+    var useWrapperBackground = !(OVERLAY_MODE && footer);
+
+    // Resolve button colors. Separate from the bar so the bar can match
+    // the footer while the button stands out with contrasting colors.
+    var buttonBg, buttonFg;
+    if (STYLE === 'button') {
+      if (BUTTON_BG_COLOR) {
+        buttonBg = BUTTON_BG_COLOR;
+      } else if (OVERLAY_MODE && footer) {
+        // Overlay: button floats over the footer → match footer color.
+        buttonBg = resolvedBg;
+      } else {
+        // Stacked: bar is already the footer color. Invert so button stands
+        // out (e.g. on a teal bar, the button becomes white → teal text).
+        buttonBg = resolvedFg;
+      }
+      buttonFg = BUTTON_TEXT_COLOR
+        || (BUTTON_BG_COLOR ? contrastColor(buttonBg) : (OVERLAY_MODE && footer ? resolvedFg : resolvedBg));
+    }
+
+    // Build wrapper CSS (desktop + optional mobile override)
+    var wrapperCssBlocks = [];
+
+    if (OVERLAY_MODE && footer) {
+      wrapperCssBlocks.push(
+        '#privacy-choices-wrapper {' +
+        ' position: absolute;' +
+        ' ' + overlayPositionCss(POSITION_H, POSITION_V, EDGE_OFFSET_H, EDGE_OFFSET_V) +
+        ' z-index: 10;' +
+        ' background: transparent;' +
+        ' color: ' + resolvedFg + ';' +
+        ' margin: 0;' +
+        ' padding: 0;' +
+        '}'
+      );
+      if (needsMobileOverride) {
+        wrapperCssBlocks.push(
+          '@media (max-width: ' + MOBILE_BREAKPOINT + ') {' +
+          '  #privacy-choices-wrapper {' +
+          '    ' + overlayPositionCss(mobileH, mobileV, mobileOffsetH, mobileOffsetV) +
+          '  }' +
+          '}'
+        );
+      }
+    } else {
+      // Stacked mode (or overlay with no footer found).
+      // Text variant: matched footer color as full-width bar background.
+      // Button variant: transparent wrapper (pill supplies its own color).
+      wrapperCssBlocks.push(
+        '#privacy-choices-wrapper {' +
+        ' width: 100%;' +
+        ' box-sizing: border-box;' +
+        ' padding: 16px 24px;' +
+        ' ' + stackedHorizontalCss(POSITION_H) +
+        ' background: ' + (useWrapperBackground ? resolvedBg : 'transparent') + ';' +
+        ' color: ' + resolvedFg + ';' +
+        ' margin: 0;' +
+        '}'
+      );
+      if (mobileH !== POSITION_H) {
+        wrapperCssBlocks.push(
+          '@media (max-width: ' + MOBILE_BREAKPOINT + ') {' +
+          '  #privacy-choices-wrapper {' +
+          '    ' + stackedHorizontalCss(mobileH) +
+          '  }' +
+          '}'
+        );
+      }
+    }
+
+    // ---- Link styles per variant ----
+    var linkCss;
+    if (STYLE === 'text') {
+      // Plain underlined text link, inherits color/font from wrapper.
+      linkCss = [
+        '#privacy-choices-link {',
+        '  display: inline-block;',
+        '  padding: 0;',
+        '  background: none;',
+        '  color: inherit;',
+        '  border: none;',
+        '  border-radius: 0;',
+        '  font-family: ' + resolvedFont + ';',
+        '  font-size: ' + FONT_SIZE + ';',
+        '  font-weight: ' + FONT_WEIGHT + ';',
+        '  line-height: 1.4;',
+        '  text-decoration: underline;',
+        '  cursor: pointer;',
+        '  opacity: 0.92;',
+        '  transition: opacity .15s;',
+        '}',
+        '#privacy-choices-link:hover { opacity: 1; }',
+        '#privacy-choices-link:active { opacity: 0.8; }',
+        '#privacy-choices-link:focus-visible {',
+        '  outline: 2px solid currentColor;',
+        '  outline-offset: 2px;',
+        '}'
+      ].join('\n');
+    } else {
+      // CTA button / pill.
+      linkCss = [
+        '#privacy-choices-link {',
+        '  display: inline-block;',
+        '  padding: ' + PADDING + ';',
+        '  background: ' + buttonBg + ';',
+        '  color: ' + buttonFg + ';',
+        '  border-radius: ' + BORDER_RADIUS + ';',
+        '  font-family: ' + resolvedFont + ';',
+        '  font-size: ' + FONT_SIZE + ';',
+        '  font-weight: ' + FONT_WEIGHT + ';',
+        '  line-height: 1.2;',
+        '  text-decoration: none;',
+        '  cursor: pointer;',
+        '  box-shadow: 0 2px 8px rgba(0,0,0,0.18);',
+        '  transition: filter .15s, transform .1s, box-shadow .15s;',
+        '  border: none;',
+        '}',
+        '#privacy-choices-link:hover {',
+        '  filter: brightness(1.08);',
+        '  transform: translateY(-1px);',
+        '  box-shadow: 0 4px 12px rgba(0,0,0,0.22);',
+        '}',
+        '#privacy-choices-link:active { transform: translateY(0); }',
+        '#privacy-choices-link:focus-visible {',
+        '  outline: 2px solid #60a5fa;',
+        '  outline-offset: 2px;',
+        '}'
+      ].join('\n');
+    }
+
+    var style = document.createElement('style');
+    style.textContent = [
+      wrapperCssBlocks.join('\n'),
+      linkCss,
+
+      '#privacy-choices-modal {',
+      '  position: fixed;',
+      '  inset: 0;',
+      '  z-index: 2147483647;',
+      '  display: none;',
+      '}',
+      '#privacy-choices-modal.pc-open { display: block; }',
+      '#privacy-choices-modal .pc-overlay {',
+      '  position: absolute;',
+      '  inset: 0;',
+      '  background: rgba(0, 0, 0, 0.55);',
+      '}',
+      '#privacy-choices-modal .pc-card {',
+      '  position: absolute;',
+      '  top: 50%;',
+      '  left: 50%;',
+      '  transform: translate(-50%, -50%);',
+      '  background: #ffffff;',
+      '  color: #1f2937;',
+      '  max-width: 480px;',
+      '  width: 90vw;',
+      '  padding: 28px 24px 24px;',
+      '  border-radius: 8px;',
+      '  box-shadow: 0 20px 40px rgba(0,0,0,0.3);',
+      '  font-family: ' + resolvedFont + ';',
+      '  font-size: 14px;',
+      '  line-height: 1.5;',
+      '  box-sizing: border-box;',
+      '}',
+      '#privacy-choices-modal .pc-card * { box-sizing: border-box; }',
+      '#privacy-choices-modal h2 {',
+      '  margin: 0 0 12px;',
+      '  font-size: 20px;',
+      '  font-weight: 600;',
+      '  color: #111827;',
+      '}',
+      '#privacy-choices-modal p {',
+      '  margin: 0 0 20px;',
+      '  color: #4b5563;',
+      '  font-size: 14px;',
+      '  line-height: 1.6;',
+      '}',
+      '#privacy-choices-modal .pc-close {',
+      '  position: absolute;',
+      '  top: 8px;',
+      '  right: 12px;',
+      '  background: none;',
+      '  border: none;',
+      '  font-size: 24px;',
+      '  line-height: 1;',
+      '  color: #9ca3af;',
+      '  cursor: pointer;',
+      '  padding: 4px 8px;',
+      '  font-family: inherit;',
+      '}',
+      '#privacy-choices-modal .pc-close:hover { color: #4b5563; }',
+      '#privacy-choices-modal .pc-close:focus-visible {',
+      '  outline: 2px solid #2563eb;',
+      '  outline-offset: 2px;',
+      '  border-radius: 4px;',
+      '}',
+      '#privacy-choices-modal .pc-buttons {',
+      '  display: flex;',
+      '  gap: 12px;',
+      '}',
+      '#privacy-choices-modal .pc-btn {',
+      '  flex: 1 1 0;',
+      '  padding: 10px 16px;',
+      '  background: #6b7280;',
+      '  color: #ffffff;',
+      '  border: none;',
+      '  border-radius: 6px;',
+      '  font-family: inherit;',
+      '  font-size: 14px;',
+      '  line-height: 1.2;',
+      '  cursor: pointer;',
+      '  transition: background .15s;',
+      '  min-height: 40px;',
+      '}',
+      '#privacy-choices-modal .pc-btn:hover { background: #4b5563; }',
+      '#privacy-choices-modal .pc-btn:focus-visible {',
+      '  outline: 2px solid #2563eb;',
+      '  outline-offset: 2px;',
+      '}',
+      '#privacy-choices-modal .pc-confirmation {',
+      '  margin-top: 16px;',
+      '  padding: 10px 12px;',
+      '  background: #f3f4f6;',
+      '  color: #1f2937;',
+      '  border-radius: 4px;',
+      '  font-size: 13px;',
+      '  display: none;',
+      '}',
+      '#privacy-choices-modal .pc-confirmation.pc-shown { display: block; }'
+    ].join('\n');
+    document.head.appendChild(style);
+
+    var wrapper = document.createElement('div');
+    wrapper.id = 'privacy-choices-wrapper';
+
+    var link = document.createElement('a');
+    link.id = 'privacy-choices-link';
+    link.href = '#';
+    link.setAttribute('role', 'button');
+    link.setAttribute('aria-haspopup', 'dialog');
+    link.textContent = LINK_TEXT;
+    wrapper.appendChild(link);
+
+    if (OVERLAY_MODE && footer) {
+      if (window.getComputedStyle(footer).position === 'static') {
+        footer.style.position = 'relative';
+      }
+      footer.appendChild(wrapper);
+    } else {
+      document.body.appendChild(wrapper);
+    }
+
+    var modal = document.createElement('div');
+    modal.id = 'privacy-choices-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-labelledby', 'privacy-choices-title');
+    modal.innerHTML = [
+      '<div class="pc-overlay"></div>',
+      '<div class="pc-card">',
+      '  <button class="pc-close" type="button" aria-label="Close">&times;</button>',
+      '  <h2 id="privacy-choices-title">Your Privacy Choices</h2>',
+      '  <p>We use cookies for analytics and targeted advertising. We do not sell your data, but we do share it with advertising platforms to improve your experience. You can opt-out below or by using a Global Privacy Control (GPC) signal.</p>',
+      '  <div class="pc-buttons">',
+      '    <button class="pc-btn" id="pc-accept" type="button">Accept All</button>',
+      '    <button class="pc-btn" id="pc-optout" type="button">Opt-Out of Tracking</button>',
+      '  </div>',
+      '  <div class="pc-confirmation" role="status" aria-live="polite"></div>',
+      '</div>'
+    ].join('');
+    document.body.appendChild(modal);
+
+    var lastFocused = null;
+
+    function openModal() {
+      lastFocused = document.activeElement;
+      modal.classList.add('pc-open');
+      document.body.style.overflow = 'hidden';
+      setTimeout(function () {
+        modal.querySelector('.pc-close').focus();
+      }, 0);
+    }
+
+    function closeModal() {
+      modal.classList.remove('pc-open');
+      document.body.style.overflow = '';
+      var conf = modal.querySelector('.pc-confirmation');
+      conf.classList.remove('pc-shown');
+      conf.textContent = '';
+      if (lastFocused && typeof lastFocused.focus === 'function') {
+        try { lastFocused.focus(); } catch (e) {}
+      }
+    }
+
+    function showConfirmation(msg) {
+      var conf = modal.querySelector('.pc-confirmation');
+      conf.textContent = msg;
+      conf.classList.add('pc-shown');
+      setTimeout(closeModal, 2000);
+    }
+
+    function setCookie(val) {
+      var parts = [
+        COOKIE_NAME + '=' + encodeURIComponent(val),
+        'path=/',
+        'max-age=' + COOKIE_MAX_AGE,
+        'samesite=lax'
+      ];
+      if (location.protocol === 'https:') parts.push('secure');
+      document.cookie = parts.join('; ');
+    }
+
+    function deleteCookie() {
+      document.cookie = COOKIE_NAME + '=; path=/; max-age=0; samesite=lax';
+    }
+
+    link.addEventListener('click', function (e) {
+      e.preventDefault();
+      openModal();
+    });
+
+    modal.querySelector('.pc-close').addEventListener('click', closeModal);
+    modal.querySelector('.pc-overlay').addEventListener('click', closeModal);
+
+    document.getElementById('pc-accept').addEventListener('click', function () {
+      deleteCookie();
+      try { localStorage.removeItem(STORAGE_KEY); } catch (err) {}
+      window.dataLayer = window.dataLayer || [];
+      window.dataLayer.push({
+        event: EVENT_NAME,
+        privacy_choice: 'opt_in'
+      });
+      showConfirmation('Your choice has been saved. Data collection is enabled.');
+    });
+
+    document.getElementById('pc-optout').addEventListener('click', function () {
+      setCookie('1');
+      try { localStorage.setItem(STORAGE_KEY, '1'); } catch (err) {}
+      window.dataLayer = window.dataLayer || [];
+      window.dataLayer.push({
+        event: EVENT_NAME,
+        privacy_choice: 'opt_out'
+      });
+      showConfirmation('Your opt-out preference has been saved.');
+    });
+
+    document.addEventListener('keydown', function (e) {
+      if ((e.key === 'Escape' || e.keyCode === 27) && modal.classList.contains('pc-open')) {
+        closeModal();
+      }
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', inject);
+  } else {
+    inject();
+  }
+})();
+</script>

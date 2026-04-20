@@ -1,0 +1,90 @@
+<!--
+  GPC ACKNOWLEDGMENT BANNER — GTM Custom HTML tag body
+  -----------------------------------------------------------------------------
+  Paste the entire <script> block below into a GTM Custom HTML tag.
+
+  Setup in GTM:
+    1. Tags → New → Custom HTML
+    2. Paste the script below into the HTML field
+    3. Advanced Settings → Tag firing options → Once per page
+    4. Consent Settings → No additional consent required
+    5. Triggering: create a Custom Event trigger with event name
+       `gpc_acknowledged` and attach it to this tag
+
+  Behaviour:
+    - Renders a bottom-centered toast: "GPC Signal Active: Your opt-out
+      preference has been applied"
+    - Auto-dismisses after 6 seconds with a fade + slide-down animation
+    - Uses sessionStorage to show ONLY ONCE per tab session
+      (new tab tomorrow → shows again; other pages in the same tab → skipped)
+    - Fully self-contained — no external CSS/JS dependencies
+
+  Styling: tweak the CSS string in `banner.style.cssText` to match your
+  site's design system (colours, font stack, radius, shadow).
+-->
+<script>
+(function () {
+  // Guard: only run if the triggering event payload says GPC is active.
+  // Extra safety — the trigger filter should also enforce this.
+  try {
+    var dl = window.dataLayer || [];
+    var ev = dl[dl.length - 1];
+    if (ev && ev.gpc_active === false) return;
+  } catch (e) { /* continue */ }
+
+  // Once per tab session
+  try {
+    if (sessionStorage.getItem('gpc_banner_shown')) return;
+    sessionStorage.setItem('gpc_banner_shown', '1');
+  } catch (e) { /* sessionStorage blocked — render anyway, fail open */ }
+
+  function render() {
+    var banner = document.createElement('div');
+    banner.id = 'gpc-ack-banner';
+    banner.setAttribute('role', 'status');
+    banner.setAttribute('aria-live', 'polite');
+    banner.textContent = 'GPC Signal Active: Your opt-out preference has been applied';
+    banner.style.cssText = [
+      'position:fixed',
+      'left:50%',
+      'bottom:24px',
+      'transform:translateX(-50%) translateY(24px)',
+      'background:#1f2937',
+      'color:#ffffff',
+      'padding:12px 20px',
+      'border-radius:8px',
+      'font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif',
+      'box-shadow:0 10px 25px rgba(0,0,0,0.2)',
+      'z-index:2147483647',
+      'opacity:0',
+      'transition:opacity 300ms ease, transform 300ms ease',
+      'pointer-events:none',
+      'max-width:92vw',
+      'text-align:center'
+    ].join(';');
+
+    (document.body || document.documentElement).appendChild(banner);
+
+    // Animate in on next frame
+    requestAnimationFrame(function () {
+      banner.style.opacity = '1';
+      banner.style.transform = 'translateX(-50%) translateY(0)';
+    });
+
+    // Auto-dismiss after 6 seconds with fade-out
+    setTimeout(function () {
+      banner.style.opacity = '0';
+      banner.style.transform = 'translateX(-50%) translateY(24px)';
+      setTimeout(function () {
+        if (banner.parentNode) banner.parentNode.removeChild(banner);
+      }, 400);
+    }, 6000);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', render);
+  } else {
+    render();
+  }
+})();
+</script>
