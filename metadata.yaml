@@ -1,5 +1,7 @@
 homepage: "https://github.com/the-ad-guy/global-consent-manager"
 documentation: "https://github.com/the-ad-guy/global-consent-manager/blob/main/README.md"
 versions:
+  - sha: 6ab741e41c7be64c8c72db207cbcbb6e0a1007a1
+    changeNotes: "v1.1.0 — Privacy Choices Pill enhancements: COOKIE_DOMAIN config for subdomain support, DESTINATION flag (modal vs page), banner STYLE variant, GPC-aware modal, built-in GPC toast. Template description clarifies this is not a legal compliance solution."
   - sha: 40f8f4893174363334f228937ba4c5a3248dfa46
     changeNotes: "Initial release — Consent Mode v2 (Google + Microsoft UET + Clarity), GPC detection via Custom JS variable, YPC opt-out cookie, regional default overrides with eea/gdpr/us-privacy tokens."
