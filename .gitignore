@@ -15,6 +15,9 @@ desktop.ini
 *.bak
 *.log
 
+# Local test artifacts (underscore-prefixed)
+_*.tpl
+
 # Node (if anyone adds tooling later)
 node_modules/
 npm-debug.log

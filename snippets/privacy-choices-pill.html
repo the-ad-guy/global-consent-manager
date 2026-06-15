@@ -1,58 +1,514 @@
 <script>
 (function () {
-  // ============== CUSTOMIZATION ==============
-  // Leave color/font fields empty ('') to auto-detect from the site.
-  // Leave mobile position fields empty to inherit the desktop values.
+  /* ============================================================================
+   *  SUPER CONSENT MANAGER — Privacy Choices Widget
+   *  ---------------------------------------------------------------------------
+   *  This snippet renders the user-facing entry point ("Your Privacy Choices"
+   *  link / pill / banner) and the modal where users opt out. It writes the
+   *  `consent_optout` cookie which the GTM template reads on every page load.
+   *
+   *  DEPLOYMENT MODEL:
+   *    Paste this whole <script> block into a GTM Custom HTML tag, OR drop it
+   *    inline into the site's HTML before </body>. Configure the settings
+   *    below per client. Don't touch anything past the "INTERNALS" divider
+   *    unless you know what you're changing.
+   *
+   *  THREE CHOICES THAT DEFINE THE DEPLOYMENT:
+   *    1. STYLE        — where/how the widget appears   (button | text | banner)
+   *    2. DESTINATION  — what clicking it opens         (modal | page)
+   *    3. COOKIE_DOMAIN — which hostnames remember opt-out (host-only | .domain)
+   *  Everything else is cosmetic.
+   *
+   *  ┌─────────────────────────────────────────────────────────────────────────┐
+   *  │  WHICH SETTINGS AFFECT WHICH STYLE                                      │
+   *  │  ────────────────────────────────                                       │
+   *  │                                                                         │
+   *  │  STYLE = 'button'  (CTA pill in the footer)                             │
+   *  │    Uses: OVERLAY_MODE, POSITION_H, POSITION_V,                          │
+   *  │          MOBILE_POSITION_*, MOBILE_BREAKPOINT,                          │
+   *  │          EDGE_OFFSET_*, MOBILE_EDGE_OFFSET_*,                           │
+   *  │          BG_COLOR, TEXT_COLOR, BUTTON_BG_COLOR, BUTTON_TEXT_COLOR,      │
+   *  │          FONT_FAMILY, FONT_SIZE, FONT_WEIGHT, BORDER_RADIUS, PADDING,   │
+   *  │          LINK_TEXT                                                      │
+   *  │    IGNORES: all BANNER_* settings                                       │
+   *  │                                                                         │
+   *  │  STYLE = 'text'    (underlined text link in the footer)                 │
+   *  │    Uses: OVERLAY_MODE, POSITION_H, POSITION_V,                          │
+   *  │          MOBILE_POSITION_*, MOBILE_BREAKPOINT,                          │
+   *  │          EDGE_OFFSET_*, MOBILE_EDGE_OFFSET_*,                           │
+   *  │          BG_COLOR, TEXT_COLOR,                                          │
+   *  │          FONT_FAMILY, FONT_SIZE, FONT_WEIGHT,                           │
+   *  │          LINK_TEXT                                                      │
+   *  │    IGNORES: BUTTON_BG_COLOR, BUTTON_TEXT_COLOR, BORDER_RADIUS, PADDING, │
+   *  │             all BANNER_* settings                                       │
+   *  │                                                                         │
+   *  │  STYLE = 'banner'  (fixed bottom card in the viewport)                  │
+   *  │    Uses: BANNER_TEXT, BANNER_CTA_TEXT, BANNER_POSITION_H,               │
+   *  │          BANNER_OFFSET_H, BANNER_OFFSET_V, BANNER_DISMISSIBLE,          │
+   *  │          BG_COLOR, TEXT_COLOR, BUTTON_BG_COLOR, BUTTON_TEXT_COLOR,      │
+   *  │          FONT_FAMILY, FONT_SIZE, BORDER_RADIUS, PADDING                 │
+   *  │    IGNORES: OVERLAY_MODE, POSITION_H, POSITION_V,                       │
+   *  │             MOBILE_POSITION_*, EDGE_OFFSET_*, MOBILE_EDGE_OFFSET_*,     │
+   *  │             LINK_TEXT, FONT_WEIGHT                                      │
+   *  │                                                                         │
+   *  │  ALL STYLES use: COOKIE_NAME, COOKIE_DOMAIN, STORAGE_KEY, EVENT_NAME,   │
+   *  │                  COOKIE_MAX_AGE, DESTINATION, PAGE_URL,                 │
+   *  │                  GPC_TOAST_ENABLED, GPC_TOAST_TEXT, GPC_TOAST_DURATION  │
+   *  └─────────────────────────────────────────────────────────────────────────┘
+   * ========================================================================== */
 
-  var OVERLAY_MODE       = true;        // true  = pill floats over the existing footer
-                                        // false = pill takes its own row below the footer
+  /* ============================================================================
+   *                            LAYOUT & POSITIONING
+   * ========================================================================== */
 
-  // ---- Desktop position ----
-  var POSITION_H         = 'left';      // 'left' | 'center' | 'right'
-  var POSITION_V         = 'bottom';    // 'bottom' | 'top' (only applies in OVERLAY_MODE)
+  // ─── OVERLAY_MODE ──────────────────────────────────────────────────────────
+  // Applies to:   STYLE = 'button' or 'text'   (IGNORED when STYLE = 'banner')
+  // Valid values: true | false
+  // Default:      true
+  //
+  //   true  → widget is absolutely-positioned INSIDE the existing footer,
+  //           floating over the footer content. No new row added. Best when
+  //           the footer already has enough vertical breathing room.
+  //   false → widget takes its OWN row below the footer (stacked). The bar
+  //           inherits the footer's background color so it visually extends
+  //           the footer. Use when the footer is too dense to overlay.
+  var OVERLAY_MODE       = true;
 
-  // ---- Mobile position (optional) ----
-  var MOBILE_POSITION_H  = 'center';    // '' = inherit desktop; else 'left' | 'center' | 'right'
-  var MOBILE_POSITION_V  = '';          // '' = inherit desktop; else 'bottom' | 'top'
-  var MOBILE_BREAKPOINT  = '768px';     // max-width below which mobile rules apply
+  // ─── POSITION_H ────────────────────────────────────────────────────────────
+  // Applies to:   STYLE = 'button' or 'text'   (IGNORED when STYLE = 'banner')
+  // Valid values: 'left' | 'center' | 'right'
+  // Default:      'left'
+  //
+  // Horizontal placement of the widget inside the footer.
+  var POSITION_H         = 'left';
 
-  // ---- Edge offsets (overlay mode only) ----
-  var EDGE_OFFSET_H      = '16px';      // distance from left OR right edge
-  var EDGE_OFFSET_V      = '16px';      // distance from bottom OR top edge
+  // ─── POSITION_V ────────────────────────────────────────────────────────────
+  // Applies to:   STYLE = 'button' or 'text', and only when OVERLAY_MODE = true
+  //               (IGNORED for STYLE = 'banner' AND when OVERLAY_MODE = false;
+  //               stacked mode is always at the bottom of document flow)
+  // Valid values: 'bottom' | 'top'
+  // Default:      'bottom'
+  var POSITION_V         = 'bottom';
 
-  // ---- Mobile edge offsets (optional) ----
-  var MOBILE_EDGE_OFFSET_H = '';        // '' = inherit desktop
-  var MOBILE_EDGE_OFFSET_V = '';        // '' = inherit desktop
+  // ─── MOBILE_POSITION_H ─────────────────────────────────────────────────────
+  // Applies to:   STYLE = 'button' or 'text'
+  // Valid values: '' (inherit desktop) | 'left' | 'center' | 'right'
+  // Default:      'center'
+  //
+  // Override of POSITION_H below the MOBILE_BREAKPOINT. Useful when the
+  // desktop position (e.g. 'left') would crowd a small screen.
+  var MOBILE_POSITION_H  = 'center';
 
-  // ---- Visual style ----
-  var STYLE              = 'button';    // 'button' = CTA pill | 'text' = plain underlined link
+  // ─── MOBILE_POSITION_V ─────────────────────────────────────────────────────
+  // Applies to:   STYLE = 'button' or 'text', and only when OVERLAY_MODE = true
+  // Valid values: '' (inherit desktop) | 'bottom' | 'top'
+  // Default:      '' (inherit POSITION_V)
+  var MOBILE_POSITION_V  = '';
 
-  // Bar / wrapper colors — applies to the matched bar in STACKED mode
-  // (ignored in OVERLAY_MODE where the bar is transparent over the footer).
-  var BG_COLOR           = '';          // '' = match site footer color; else '#1f2937', 'rgb(...)'
-  var TEXT_COLOR         = '';          // '' = auto-contrast; else any CSS color
+  // ─── MOBILE_BREAKPOINT ─────────────────────────────────────────────────────
+  // Applies to:   STYLE = 'button' or 'text'
+  // Valid values: any CSS length (e.g. '768px', '48rem')
+  // Default:      '768px'
+  //
+  // The max-width below which the MOBILE_POSITION_* and MOBILE_EDGE_OFFSET_*
+  // overrides take effect.
+  var MOBILE_BREAKPOINT  = '768px';
 
-  // Button colors — only apply when STYLE = 'button'. Separate from bar.
-  // Defaults: overlay mode → matches footer. Stacked mode → inverts the bar
-  // (so the button stands out visibly against the matched bar).
-  var BUTTON_BG_COLOR    = '';          // '' = auto; else any CSS color
-  var BUTTON_TEXT_COLOR  = '';          // '' = auto-contrast on button bg
+  // ─── EDGE_OFFSET_H ─────────────────────────────────────────────────────────
+  // Applies to:   STYLE = 'button' or 'text', and only when OVERLAY_MODE = true
+  //               (IGNORED in stacked mode and in banner mode)
+  // Valid values: any CSS length ('16px', '1rem', '2vw', etc.)
+  // Default:      '16px'
+  //
+  // Distance from whichever horizontal edge POSITION_H selected. Bump up when
+  // the pill collides with existing footer content (social icons, copyright).
+  var EDGE_OFFSET_H      = '16px';
 
-  var FONT_FAMILY        = '';          // '' = match site's body font; else any CSS font-family
+  // ─── EDGE_OFFSET_V ─────────────────────────────────────────────────────────
+  // Applies to:   STYLE = 'button' or 'text', and only when OVERLAY_MODE = true
+  // Valid values: any CSS length
+  // Default:      '16px'
+  //
+  // Distance from whichever vertical edge POSITION_V selected.
+  var EDGE_OFFSET_V      = '16px';
+
+  // ─── MOBILE_EDGE_OFFSET_H ──────────────────────────────────────────────────
+  // Applies to:   STYLE = 'button' or 'text', and only when OVERLAY_MODE = true
+  // Valid values: '' (inherit desktop) | any CSS length
+  // Default:      '' (inherit EDGE_OFFSET_H)
+  var MOBILE_EDGE_OFFSET_H = '';
+
+  // ─── MOBILE_EDGE_OFFSET_V ──────────────────────────────────────────────────
+  // Applies to:   STYLE = 'button' or 'text', and only when OVERLAY_MODE = true
+  // Valid values: '' (inherit desktop) | any CSS length
+  // Default:      '' (inherit EDGE_OFFSET_V)
+  var MOBILE_EDGE_OFFSET_V = '';
+
+
+  /* ============================================================================
+   *                              VISUAL STYLE
+   * ========================================================================== */
+
+  // ─── STYLE ─────────────────────────────────────────────────────────────────
+  // Applies to:   the entire deployment (this is the master switch)
+  // Valid values: 'button' | 'text' | 'banner'
+  // Default:      'button'
+  //
+  // The single most important setting. Defines the entire visual treatment.
+  // See the matrix at the top of this file for which other settings apply
+  // to each STYLE choice.
+  //
+  //   'button' → CTA pill button in the footer. Most prominent option.
+  //              Use when the client wants the choice to stand out.
+  //
+  //   'text'   → Plain underlined text link in the footer. Lowest visual
+  //              weight, blends with other footer links. Use when the
+  //              client wants minimal visual disruption.
+  //
+  //   'banner' → Fixed bottom card pinned to the viewport (NOT the footer).
+  //              Persistent until user dismisses ✕. Best for Tier B clients
+  //              who don't want anything injected into their footer. Position
+  //              configurable via BANNER_POSITION_H below.
+  var STYLE              = 'button';
+
+  // ─── BG_COLOR ──────────────────────────────────────────────────────────────
+  // Applies to:   STYLE = 'text' (in stacked mode only), STYLE = 'banner'
+  //               IGNORED in overlay mode (the wrapper is transparent)
+  //               IGNORED for STYLE = 'button' (the pill's color comes from
+  //                 BUTTON_BG_COLOR, not BG_COLOR)
+  // Valid values: '' (auto-detect) | any CSS color ('#1f2937', 'rgb(...)', etc.)
+  // Default:      ''
+  //
+  // Leave blank for auto-detection:
+  //   - Stacked footer: matches the site's footer color (read at runtime)
+  //   - Banner: defaults to dark slate (#1f2937)
+  var BG_COLOR           = '';
+
+  // ─── TEXT_COLOR ────────────────────────────────────────────────────────────
+  // Applies to:   STYLE = 'text', STYLE = 'banner'
+  // Valid values: '' (auto-contrast) | any CSS color
+  // Default:      ''
+  //
+  // Leave blank to auto-pick black or white for best contrast against the
+  // resolved background color.
+  var TEXT_COLOR         = '';
+
+  // ─── BUTTON_BG_COLOR ───────────────────────────────────────────────────────
+  // Applies to:   STYLE = 'button' (the footer pill), STYLE = 'banner' (the
+  //               CTA inside the banner card)
+  //               IGNORED for STYLE = 'text'
+  // Valid values: '' (auto) | any CSS color
+  // Default:      ''
+  //
+  // Auto-coloring rules when blank:
+  //   - Overlay mode → button matches the footer color so it looks unified
+  //   - Stacked mode → button inverts the bar color so it pops visually
+  //   - Banner mode  → button inverts the banner card so the CTA stands out
+  var BUTTON_BG_COLOR    = '';
+
+  // ─── BUTTON_TEXT_COLOR ─────────────────────────────────────────────────────
+  // Applies to:   STYLE = 'button', STYLE = 'banner'
+  // Valid values: '' (auto-contrast) | any CSS color
+  // Default:      ''
+  var BUTTON_TEXT_COLOR  = '';
+
+  // ─── FONT_FAMILY ───────────────────────────────────────────────────────────
+  // Applies to:   all STYLE variants
+  // Valid values: '' (inherit site body font) | any CSS font-family string
+  // Default:      ''
+  //
+  // Set when you want the widget to use a specific brand font that the
+  // body element doesn't already declare.
+  var FONT_FAMILY        = '';
+
+  // ─── FONT_SIZE ─────────────────────────────────────────────────────────────
+  // Applies to:   all STYLE variants (used for the link/button/CTA text)
+  // Valid values: any CSS length
+  // Default:      '13px'
   var FONT_SIZE          = '13px';
-  var FONT_WEIGHT        = '400';       // '400'/'500'/'600'/'700'
-  var BORDER_RADIUS      = '24px';      // button only: '24px' = pill; '6px' = rounded rect; '0' = square
-  var PADDING            = '8px 18px';  // button only
+
+  // ─── FONT_WEIGHT ───────────────────────────────────────────────────────────
+  // Applies to:   STYLE = 'button', STYLE = 'text'   (IGNORED for 'banner')
+  // Valid values: '400' (regular) | '500' (medium) | '600' (semibold) | '700' (bold)
+  // Default:      '400'
+  var FONT_WEIGHT        = '400';
+
+  // ─── BORDER_RADIUS ─────────────────────────────────────────────────────────
+  // Applies to:   STYLE = 'button' (the pill), STYLE = 'banner' (the CTA
+  //               inside the banner)   (IGNORED for STYLE = 'text')
+  // Valid values: any CSS length
+  // Default:      '24px'   ('24px' = full pill | '6px' = rounded rect | '0' = square)
+  var BORDER_RADIUS      = '24px';
+
+  // ─── PADDING ───────────────────────────────────────────────────────────────
+  // Applies to:   STYLE = 'button', STYLE = 'banner' (CTA inside the banner)
+  //               (IGNORED for STYLE = 'text')
+  // Valid values: any CSS shorthand '<vertical> <horizontal>'
+  // Default:      '8px 18px'
+  var PADDING            = '8px 18px';
+
+  // ─── LINK_TEXT ─────────────────────────────────────────────────────────────
+  // Applies to:   STYLE = 'button', STYLE = 'text'
+  //               (IGNORED for STYLE = 'banner' — banner uses BANNER_CTA_TEXT)
+  // Valid values: any string
+  // Default:      'Your Privacy Choices'
+  //
+  // CPRA in California requires the literal phrase "Your Privacy Choices".
+  // Only change this if the client's legal team has approved alternate wording.
   var LINK_TEXT          = 'Your Privacy Choices';
 
-  // ============== BEHAVIOR ==============
+
+  /* ============================================================================
+   *                       BANNER VARIANT (STYLE = 'banner')
+   *                       Ignored when STYLE is 'button' or 'text'.
+   * ========================================================================== */
+
+  // ─── BANNER_TEXT ───────────────────────────────────────────────────────────
+  // Applies to:   STYLE = 'banner' only
+  // Valid values: any string
+  // Default:      'Manage your privacy preferences'
+  //
+  // The label that appears LEFT of the CTA button inside the banner card.
+  // Short, single-sentence. Avoid legal jargon — that lives in the modal.
+  var BANNER_TEXT        = 'Manage your privacy preferences';
+
+  // ─── BANNER_CTA_TEXT ───────────────────────────────────────────────────────
+  // Applies to:   STYLE = 'banner' only
+  // Valid values: any string
+  // Default:      'Your Privacy Choices'   (CPRA-compliant)
+  var BANNER_CTA_TEXT    = 'Your Privacy Choices';
+
+  // ─── BANNER_POSITION_H ─────────────────────────────────────────────────────
+  // Applies to:   STYLE = 'banner' only
+  // Valid values: 'left' | 'center' | 'right'
+  // Default:      'center'
+  //
+  //   'left'   → card sticks to the left edge, BANNER_OFFSET_H away from it
+  //   'center' → card horizontally centered (BANNER_OFFSET_H is ignored)
+  //   'right'  → card sticks to the right edge, BANNER_OFFSET_H away from it
+  //
+  // Use 'left' or 'right' when the page already has a sticky element in the
+  // opposite corner (e.g. a chat widget on the right → set banner to 'left').
+  var BANNER_POSITION_H  = 'center';
+
+  // ─── BANNER_OFFSET_H ───────────────────────────────────────────────────────
+  // Applies to:   STYLE = 'banner' AND BANNER_POSITION_H in ('left', 'right')
+  //               (IGNORED when BANNER_POSITION_H = 'center')
+  // Valid values: any CSS length ('24px', '1rem', '2vw', etc.)
+  // Default:      '24px'
+  //
+  // Distance from the chosen horizontal edge of the viewport.
+  var BANNER_OFFSET_H    = '24px';
+
+  // ─── BANNER_OFFSET_V ───────────────────────────────────────────────────────
+  // Applies to:   STYLE = 'banner' only
+  // Valid values: any CSS length
+  // Default:      '24px'
+  //
+  // Distance from the bottom edge of the viewport. Bump up if the banner
+  // overlaps with a sticky bottom element (chat widget, cookie banner from
+  // a third party, etc.).
+  var BANNER_OFFSET_V    = '24px';
+
+  // ─── BANNER_DISMISSIBLE ────────────────────────────────────────────────────
+  // Applies to:   STYLE = 'banner' only
+  // Valid values: true | false
+  // Default:      true
+  //
+  //   true  → show a small ✕ in the corner. Clicking it removes the banner
+  //           for the rest of the tab session (sessionStorage gate). New
+  //           tab → banner reappears.
+  //   false → no dismiss button. Banner stays until the user clicks the CTA.
+  //           Use sparingly — undismissible UI is annoying.
+  var BANNER_DISMISSIBLE = true;
+
+
+  /* ============================================================================
+   *                          STORAGE & EVENT WIRING
+   *  These should rarely change. The GTM template reads `consent_optout` by
+   *  default, so changing COOKIE_NAME requires updating the template config.
+   * ========================================================================== */
+
+  // ─── COOKIE_NAME ───────────────────────────────────────────────────────────
+  // Applies to:   all STYLE variants
+  // Valid values: any valid cookie name (no spaces, no special chars)
+  // Default:      'consent_optout'
+  //
+  // The cookie name the widget writes when the user opts out (value = '1')
+  // and deletes when they opt back in. MUST match the YPC cookie name
+  // configured in the GTM Default / Update tags.
   var COOKIE_NAME    = 'consent_optout';
+
+  // ─── COOKIE_DOMAIN ─────────────────────────────────────────────────────────
+  // Applies to:   all STYLE variants
+  // Valid values: '' (host-only) | '.example.com' (apex + subdomains)
+  // Default:      ''
+  //
+  // THE MOST OVERLOOKED SETTING. Determines which hostnames remember the
+  // opt-out.
+  //
+  //   '' (blank)      → host-only. Cookie set on www.example.com is NOT
+  //                     visible on example.com or app.example.com.
+  //                     Opt-out is partial. Only use when the client has
+  //                     a single hostname for the whole site.
+  //
+  //   '.example.com'  → apex + all subdomains. The leading dot matters.
+  //                     Recommended for almost every client. Opt-out on
+  //                     www carries to apex, app, shop, blog, etc.
+  //
+  // VERIFY in DevTools → Application → Cookies → Domain column after
+  // setting this. If you see two cookies (one host-scoped, one domain-
+  // scoped), something has gone wrong with the migration path.
+  var COOKIE_DOMAIN  = '';
+
+  // ─── STORAGE_KEY ───────────────────────────────────────────────────────────
+  // Applies to:   all STYLE variants
+  // Valid values: any valid localStorage key string
+  // Default:      'consent_optout'
+  //
+  // localStorage key written alongside the cookie. Currently a redundant
+  // mirror — the GTM template doesn't read localStorage (sandbox limits).
+  // Leaving it in for forward compatibility with a future client-side JS
+  // check outside GTM.
   var STORAGE_KEY    = 'consent_optout';
+
+  // ─── EVENT_NAME ────────────────────────────────────────────────────────────
+  // Applies to:   all STYLE variants
+  // Valid values: any string (matches GTM Custom Event trigger name)
+  // Default:      'consent_update'
+  //
+  // dataLayer event pushed when the user changes their choice. The GTM
+  // Update tag should listen for this event name in its Custom Event
+  // trigger. If you rename this, also update the trigger in GTM.
   var EVENT_NAME     = 'consent_update';
+
+  // ─── COOKIE_MAX_AGE ────────────────────────────────────────────────────────
+  // Applies to:   all STYLE variants
+  // Valid values: positive integer (seconds)
+  // Default:      31536000   (= 1 year; CPRA minimum is 12 months — don't go lower)
   var COOKIE_MAX_AGE = 31536000;
+
+
+  /* ============================================================================
+   *                         CLICK DESTINATION
+   * ========================================================================== */
+
+  // ─── DESTINATION ───────────────────────────────────────────────────────────
+  // Applies to:   all STYLE variants (determines what happens on click)
+  // Valid values: 'modal' | 'page'
+  // Default:      'modal'
+  //
+  //   'modal' → Clicking the widget opens an in-page modal dialog. NO new
+  //             page needed on the client's site. Recommended default.
+  //
+  //   'page'  → Clicking navigates to PAGE_URL. The host page is responsible
+  //             for rendering the opt-out UI. Use when the client wants a
+  //             dedicated /your-privacy-choices URL for SEO or legal reasons.
+  var DESTINATION    = 'modal';
+
+  // ─── PAGE_URL ──────────────────────────────────────────────────────────────
+  // Applies to:   DESTINATION = 'page' only   (IGNORED when DESTINATION = 'modal')
+  // Valid values: any URL — relative ('/your-privacy-choices') or absolute
+  //               ('https://privacy.example.com/')
+  // Default:      '/your-privacy-choices'
+  //
+  // Make sure the page actually exists before pointing at it.
+  var PAGE_URL       = '/your-privacy-choices';
+
+
+  /* ============================================================================
+   *                  GPC ACKNOWLEDGMENT TOAST (auto-dismiss)
+   *  Independent of the modal. Fires automatically when the user's browser
+   *  is sending a Global Privacy Control signal — purely informational.
+   *  Site is GPC-compliant whether or not this toast renders.
+   * ========================================================================== */
+
+  // ─── GPC_TOAST_ENABLED ─────────────────────────────────────────────────────
+  // Applies to:   all STYLE variants
+  // Valid values: true | false
+  // Default:      true
+  //
+  //   true  → On the user's first page in a tab session, if GPC is active,
+  //           show a small toast at bottom-center for GPC_TOAST_DURATION ms,
+  //           then fade out. Does NOT reappear on subsequent page navigations
+  //           in the same tab (sessionStorage gate: 'gpc_toast_shown').
+  //           New tab → shows again.
+  //   false → No UI acknowledgment. GPC is still honored by the GTM template;
+  //           just no visible feedback to the user.
+  var GPC_TOAST_ENABLED  = true;
+
+  // ─── GPC_TOAST_TEXT ────────────────────────────────────────────────────────
+  // Applies to:   GPC_TOAST_ENABLED = true only
+  // Valid values: any string (single line — long copy will wrap awkwardly)
+  // Default:      'Global Privacy Control honored — tracking signals limited on this site.'
+  //
+  // Visible for ~5 seconds. Keep it brief — users don't read long toasts.
+  // The point is to acknowledge GPC, not to explain it.
+  var GPC_TOAST_TEXT     = 'Global Privacy Control honored — tracking signals limited on this site.';
+
+  // ─── GPC_TOAST_DURATION ────────────────────────────────────────────────────
+  // Applies to:   GPC_TOAST_ENABLED = true only
+  // Valid values: positive integer (milliseconds). Add ~400ms for fade animation.
+  // Default:      5000   (5 seconds)
+  var GPC_TOAST_DURATION = 5000;
 
   // ============== INTERNALS ==============
   if (document.getElementById('privacy-choices-link')) return;
+
+  function isGpcActive() {
+    try { return navigator.globalPrivacyControl === true; } catch (e) { return false; }
+  }
+
+  // Auto-dismissing toast at bottom-center of the viewport. Fires once per tab
+  // session (sessionStorage gate) so it doesn't reappear on every page nav.
+  // Independent of the modal — this is the in-viewport acknowledgment.
+  function renderGpcToast() {
+    if (!GPC_TOAST_ENABLED) return;
+    if (!isGpcActive()) return;
+    try {
+      if (sessionStorage.getItem('gpc_toast_shown')) return;
+      sessionStorage.setItem('gpc_toast_shown', '1');
+    } catch (e) { /* sessionStorage blocked — show anyway */ }
+
+    var toast = document.createElement('div');
+    toast.id = 'gpc-ack-toast';
+    toast.setAttribute('role', 'status');
+    toast.setAttribute('aria-live', 'polite');
+    toast.textContent = GPC_TOAST_TEXT;
+    toast.style.cssText = [
+      'position:fixed',
+      'left:50%',
+      'bottom:24px',
+      'transform:translateX(-50%) translateY(24px)',
+      'background:#1f2937',
+      'color:#ffffff',
+      'padding:12px 20px',
+      'border-radius:8px',
+      'font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif',
+      'box-shadow:0 10px 25px rgba(0,0,0,0.22)',
+      'z-index:2147483646',
+      'opacity:0',
+      'transition:opacity 300ms ease, transform 300ms ease',
+      'pointer-events:none',
+      'max-width:92vw',
+      'text-align:center'
+    ].join(';');
+
+    (document.body || document.documentElement).appendChild(toast);
+
+    requestAnimationFrame(function () {
+      toast.style.opacity = '1';
+      toast.style.transform = 'translateX(-50%) translateY(0)';
+    });
+
+    setTimeout(function () {
+      toast.style.opacity = '0';
+      toast.style.transform = 'translateX(-50%) translateY(24px)';
+      setTimeout(function () {
+        if (toast.parentNode) toast.parentNode.removeChild(toast);
+      }, 400);
+    }, GPC_TOAST_DURATION);
+  }
 
   // Resolve mobile overrides (fall back to desktop)
   var mobileH       = MOBILE_POSITION_H     || POSITION_H;
@@ -165,7 +621,20 @@
   function inject() {
     if (document.getElementById('privacy-choices-link')) return;
 
-    var footer = findFooter();
+    var isBanner = (STYLE === 'banner');
+
+    // Banner mode: respect session dismissal so it doesn't reappear on every
+    // page navigation in the same tab. (Toast is independent and still fires.)
+    if (isBanner && BANNER_DISMISSIBLE) {
+      try {
+        if (sessionStorage.getItem('privacy_banner_dismissed') === '1') {
+          renderGpcToast();
+          return;
+        }
+      } catch (e) { /* sessionStorage blocked — fall through and render */ }
+    }
+
+    var footer = isBanner ? null : findFooter();
 
     // Resolve auto-detected defaults
     var resolvedBg = BG_COLOR;
@@ -192,8 +661,11 @@
 
     // Resolve button colors. Separate from the bar so the bar can match
     // the footer while the button stands out with contrasting colors.
+    // Banner mode also uses button-style link, so initialize defaults here
+    // and let the banner branch below override them after `resolvedBg/Fg`
+    // are known.
     var buttonBg, buttonFg;
-    if (STYLE === 'button') {
+    if (STYLE === 'button' || STYLE === 'banner') {
       if (BUTTON_BG_COLOR) {
         buttonBg = BUTTON_BG_COLOR;
       } else if (OVERLAY_MODE && footer) {
@@ -211,7 +683,57 @@
     // Build wrapper CSS (desktop + optional mobile override)
     var wrapperCssBlocks = [];
 
-    if (OVERLAY_MODE && footer) {
+    if (isBanner) {
+      // Fixed bottom-positioned card. Distinct from the footer pill — this is
+      // a viewport-anchored privacy reminder. Always inline-flex so label +
+      // CTA + dismiss sit on one line. Horizontal position configurable via
+      // BANNER_POSITION_H (left | center | right).
+      var bannerBg = BG_COLOR || '#1f2937';
+      var bannerFg = TEXT_COLOR || contrastColor(bannerBg);
+      var bannerHorizCss;
+      if (BANNER_POSITION_H === 'left') {
+        bannerHorizCss = 'left: ' + BANNER_OFFSET_H + '; right: auto; transform: none;';
+      } else if (BANNER_POSITION_H === 'right') {
+        bannerHorizCss = 'right: ' + BANNER_OFFSET_H + '; left: auto; transform: none;';
+      } else {
+        bannerHorizCss = 'left: 50%; right: auto; transform: translateX(-50%);';
+      }
+      wrapperCssBlocks.push(
+        '#privacy-choices-wrapper {' +
+        ' position: fixed;' +
+        ' ' + bannerHorizCss +
+        ' bottom: ' + BANNER_OFFSET_V + ';' +
+        ' z-index: 2147483645;' +
+        ' display: inline-flex;' +
+        ' align-items: center;' +
+        ' gap: 14px;' +
+        ' background: ' + bannerBg + ';' +
+        ' color: ' + bannerFg + ';' +
+        ' padding: 10px 12px 10px 18px;' +
+        ' border-radius: 12px;' +
+        ' box-shadow: 0 12px 30px rgba(0,0,0,0.22);' +
+        ' max-width: 92vw;' +
+        ' font-family: ' + resolvedFont + ';' +
+        ' font-size: ' + FONT_SIZE + ';' +
+        ' margin: 0;' +
+        '}',
+        '#privacy-choices-banner-label { white-space: nowrap; }',
+        '@media (max-width: 480px) {' +
+        '  #privacy-choices-wrapper { font-size: 12px; gap: 10px; padding: 10px 8px 10px 14px; }' +
+        '  #privacy-choices-banner-label { white-space: normal; }' +
+        '}',
+        '#privacy-choices-banner-close {' +
+        ' background: none; border: none; color: inherit; opacity: 0.7;' +
+        ' font-size: 20px; line-height: 1; cursor: pointer; padding: 2px 6px;' +
+        ' font-family: inherit; border-radius: 4px;' +
+        '}',
+        '#privacy-choices-banner-close:hover { opacity: 1; }',
+        '#privacy-choices-banner-close:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }'
+      );
+      // Override button colors so the CTA stands out on the dark banner card
+      if (!BUTTON_BG_COLOR) buttonBg = bannerFg;
+      if (!BUTTON_TEXT_COLOR) buttonFg = bannerBg;
+    } else if (OVERLAY_MODE && footer) {
       wrapperCssBlocks.push(
         '#privacy-choices-wrapper {' +
         ' position: absolute;' +
@@ -428,10 +950,32 @@
     link.href = '#';
     link.setAttribute('role', 'button');
     link.setAttribute('aria-haspopup', 'dialog');
-    link.textContent = LINK_TEXT;
-    wrapper.appendChild(link);
+    link.textContent = isBanner ? BANNER_CTA_TEXT : LINK_TEXT;
 
-    if (OVERLAY_MODE && footer) {
+    if (isBanner) {
+      var bannerLabel = document.createElement('span');
+      bannerLabel.id = 'privacy-choices-banner-label';
+      bannerLabel.textContent = BANNER_TEXT;
+      wrapper.appendChild(bannerLabel);
+      wrapper.appendChild(link);
+
+      if (BANNER_DISMISSIBLE) {
+        var dismissBtn = document.createElement('button');
+        dismissBtn.id = 'privacy-choices-banner-close';
+        dismissBtn.type = 'button';
+        dismissBtn.setAttribute('aria-label', 'Dismiss');
+        dismissBtn.textContent = '×';
+        dismissBtn.addEventListener('click', function () {
+          try { sessionStorage.setItem('privacy_banner_dismissed', '1'); } catch (e) {}
+          if (wrapper.parentNode) wrapper.parentNode.removeChild(wrapper);
+        });
+        wrapper.appendChild(dismissBtn);
+      }
+    } else {
+      wrapper.appendChild(link);
+    }
+
+    if (OVERLAY_MODE && footer && !isBanner) {
       if (window.getComputedStyle(footer).position === 'static') {
         footer.style.position = 'relative';
       }
@@ -440,24 +984,64 @@
       document.body.appendChild(wrapper);
     }
 
+    // If DESTINATION='page', set the href up-front so middle-click / right-click
+    // → "Open in new tab" works correctly. The click handler below also branches.
+    if (DESTINATION === 'page') {
+      link.setAttribute('href', PAGE_URL);
+      link.removeAttribute('aria-haspopup');
+    }
+
+    // Fire the GPC acknowledgment toast (independent of modal/page).
+    renderGpcToast();
+
+    // When DESTINATION = 'page', skip building the in-page modal entirely —
+    // the link's href already points at PAGE_URL, browser handles navigation.
+    if (DESTINATION !== 'modal') return;
+
+    link.addEventListener('click', function (e) {
+      e.preventDefault();
+      openModal();
+    });
+
     var modal = document.createElement('div');
     modal.id = 'privacy-choices-modal';
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-labelledby', 'privacy-choices-title');
-    modal.innerHTML = [
-      '<div class="pc-overlay"></div>',
-      '<div class="pc-card">',
-      '  <button class="pc-close" type="button" aria-label="Close">&times;</button>',
-      '  <h2 id="privacy-choices-title">Your Privacy Choices</h2>',
-      '  <p>We use cookies for analytics and targeted advertising. We do not sell your data, but we do share it with advertising platforms to improve your experience. You can opt-out below or by using a Global Privacy Control (GPC) signal.</p>',
-      '  <div class="pc-buttons">',
-      '    <button class="pc-btn" id="pc-accept" type="button">Accept All</button>',
-      '    <button class="pc-btn" id="pc-optout" type="button">Opt-Out of Tracking</button>',
-      '  </div>',
-      '  <div class="pc-confirmation" role="status" aria-live="polite"></div>',
-      '</div>'
-    ].join('');
+
+    var gpcActive = isGpcActive();
+    var modalBody;
+    if (gpcActive) {
+      // GPC active: no Accept/Opt-Out buttons. Re-enabling requires disabling
+      // GPC in the browser — an affirmative user action outside this UI.
+      modalBody = [
+        '<div class="pc-overlay"></div>',
+        '<div class="pc-card">',
+        '  <button class="pc-close" type="button" aria-label="Close">&times;</button>',
+        '  <h2 id="privacy-choices-title">Global Privacy Control detected</h2>',
+        '  <p>Your browser is sending a Global Privacy Control (GPC) signal. We have honored this preference and limited tracking and advertising signals on this site.</p>',
+        '  <p style="margin-top:-8px;font-size:13px;color:#6b7280;">To re-enable tracking, disable GPC in your browser settings.</p>',
+        '  <div class="pc-buttons">',
+        '    <button class="pc-btn" id="pc-gpc-close" type="button">Close</button>',
+        '  </div>',
+        '</div>'
+      ].join('');
+    } else {
+      modalBody = [
+        '<div class="pc-overlay"></div>',
+        '<div class="pc-card">',
+        '  <button class="pc-close" type="button" aria-label="Close">&times;</button>',
+        '  <h2 id="privacy-choices-title">Your Privacy Choices</h2>',
+        '  <p>We use cookies and similar technologies for analytics and advertising. We do not sell your data. You may opt out of tracking and advertising signals below, or enable Global Privacy Control (GPC) in your browser to apply this preference automatically.</p>',
+        '  <div class="pc-buttons">',
+        '    <button class="pc-btn" id="pc-accept" type="button">Accept All</button>',
+        '    <button class="pc-btn" id="pc-optout" type="button">Opt-Out of Tracking</button>',
+        '  </div>',
+        '  <div class="pc-confirmation" role="status" aria-live="polite"></div>',
+        '</div>'
+      ].join('');
+    }
+    modal.innerHTML = modalBody;
     document.body.appendChild(modal);
 
     var lastFocused = null;
@@ -496,23 +1080,30 @@
         'max-age=' + COOKIE_MAX_AGE,
         'samesite=lax'
       ];
+      if (COOKIE_DOMAIN) parts.push('domain=' + COOKIE_DOMAIN);
       if (location.protocol === 'https:') parts.push('secure');
       document.cookie = parts.join('; ');
     }
 
+    // Cookie deletion MUST use the same domain attribute as the write or
+    // the browser treats them as different cookies — opt-in would silently
+    // leave a stale opt-out cookie behind.
     function deleteCookie() {
-      document.cookie = COOKIE_NAME + '=; path=/; max-age=0; samesite=lax';
+      var parts = [COOKIE_NAME + '=', 'path=/', 'max-age=0', 'samesite=lax'];
+      if (COOKIE_DOMAIN) parts.push('domain=' + COOKIE_DOMAIN);
+      document.cookie = parts.join('; ');
     }
-
-    link.addEventListener('click', function (e) {
-      e.preventDefault();
-      openModal();
-    });
 
     modal.querySelector('.pc-close').addEventListener('click', closeModal);
     modal.querySelector('.pc-overlay').addEventListener('click', closeModal);
 
-    document.getElementById('pc-accept').addEventListener('click', function () {
+    // GPC-mode close button (only present when gpcActive)
+    var gpcCloseBtn = document.getElementById('pc-gpc-close');
+    if (gpcCloseBtn) gpcCloseBtn.addEventListener('click', closeModal);
+
+    // Accept / Opt-Out buttons only exist in the non-GPC modal variant
+    var acceptBtn = document.getElementById('pc-accept');
+    if (acceptBtn) acceptBtn.addEventListener('click', function () {
       deleteCookie();
       try { localStorage.removeItem(STORAGE_KEY); } catch (err) {}
       window.dataLayer = window.dataLayer || [];
@@ -523,7 +1114,8 @@
       showConfirmation('Your choice has been saved. Data collection is enabled.');
     });
 
-    document.getElementById('pc-optout').addEventListener('click', function () {
+    var optoutBtn = document.getElementById('pc-optout');
+    if (optoutBtn) optoutBtn.addEventListener('click', function () {
       setCookie('1');
       try { localStorage.setItem(STORAGE_KEY, '1'); } catch (err) {}
       window.dataLayer = window.dataLayer || [];

@@ -8,6 +8,10 @@ A Google Tag Manager tag template implementing Google Consent Mode v2 and Micros
 - **`url_passthrough`** and **`ads_data_redaction`** via `gtagSet`
 - A strict override hierarchy: **Regional Defaults → YPC Opt-Out → GPC**
 
+> **Scope note**
+>
+> This template is designed to satisfy Google's technical Consent Mode v2 signal requirements and provide a practical opt-out path for US visitors. It is **not** a full legal compliance or data governance platform. It does not log individual consent decisions, does not include a first-visit GDPR consent banner, and does not constitute legal advice. For full privacy law compliance (CCPA/CPRA, GDPR, state regulations), consult qualified legal counsel and consider a commercial Consent Management Platform.
+
 ## Quick overview
 
 ```
@@ -25,7 +29,7 @@ A Google Tag Manager tag template implementing Google Consent Mode v2 and Micros
 
 ## Why this template
 
-Existing community consent templates handle either Google or Microsoft, rarely both, and almost none handle GPC detection, per-region overrides, and opt-out cookie checks in a single tag with a defined override hierarchy. This template consolidates all four into one tag with minimal setup.
+Existing community consent templates handle either Google or Microsoft, rarely both, and almost none handle GPC detection, per-region overrides, and opt-out cookie checks in a single tag with a defined override hierarchy. This template consolidates all four into one tag with minimal setup, and ships alongside a companion "Your Privacy Choices" pill widget that gives users a real opt-out path without requiring a commercial CMP subscription.
 
 ## Features
 
@@ -78,6 +82,10 @@ The full snippet is at [`snippets/cjs-gpc-signal.js`](snippets/cjs-gpc-signal.js
 - Mirror the Default tag's settings
 - Trigger: Custom Event on whatever event your CMP pushes (e.g. `consent_update`)
 
+### 4. (Recommended) Add the Privacy Choices Pill widget
+
+For sites without an existing CMP, the pill widget at [`snippets/privacy-choices-pill.html`](snippets/privacy-choices-pill.html) provides a configurable "Your Privacy Choices" UI that writes the opt-out cookie and pushes the `consent_update` event the Update tag listens for. See the configuration section below.
+
 Detailed walkthrough in [`docs/implementation.md`](docs/implementation.md).
 
 ## Configuration fields
@@ -104,11 +112,14 @@ The template itself is a single file. These snippets are reference code users ca
 
 - [`snippets/cjs-gpc-signal.js`](snippets/cjs-gpc-signal.js) — **required** Custom JS variable for GPC detection. Without this variable created in GTM and referenced in the template's GPC Signal Variable field, GPC detection silently no-ops.
 
+### Recommended
+
+- [`snippets/privacy-choices-pill.html`](snippets/privacy-choices-pill.html) — Custom HTML tag providing a configurable "Your Privacy Choices" footer link, pill button, or floating banner. Includes an opt-out modal, GPC-aware behavior, an optional GPC-acknowledgment toast, and three deployment styles (`'text'`, `'button'`, `'banner'`). Writes the `consent_optout` cookie and pushes `consent_update` to dataLayer on click. Config flags include `STYLE`, `DESTINATION` (modal vs page), `COOKIE_DOMAIN` (subdomain support), `BANNER_POSITION_H`, and `GPC_TOAST_ENABLED`.
+
 ### Optional
 
 - [`snippets/cjs-block-tracking.js`](snippets/cjs-block-tracking.js) — combined GPC + opt-out variable. Use as a Blocking Trigger (exception) on Meta/TikTok/LinkedIn/etc. pixels that don't support Consent Mode natively.
-- [`snippets/gpc-acknowledgment-banner.html`](snippets/gpc-acknowledgment-banner.html) — Custom HTML tag that shows a one-time "GPC Signal Active" toast when GPC is detected. Triggers on the `gpc_acknowledged` dataLayer event that the template pushes.
-- [`snippets/privacy-choices-pill.html`](snippets/privacy-choices-pill.html) — Custom HTML tag for a configurable "Your Privacy Choices" footer pill with an opt-out modal. Writes the `consent_optout` cookie and pushes `consent_update` to dataLayer on click.
+- [`snippets/gpc-acknowledgment-banner.html`](snippets/gpc-acknowledgment-banner.html) — standalone Custom HTML tag for a one-time "GPC Signal Active" toast. **Note:** as of v1.1.0, the pill widget includes its own GPC toast. This standalone snippet is now only relevant for deployments using the template *without* the pill widget.
 
 > **Important:** None of these snippets are installed automatically when the template is imported. Users must create them manually in their GTM container (Custom JavaScript variables, Custom HTML tags) and copy the code from this repo.
 
@@ -145,4 +156,4 @@ Apache License 2.0 — see [`LICENSE`](LICENSE).
 
 Issues and questions: [GitHub Issues](https://github.com/the-ad-guy/global-consent-manager/issues).
 
-This template is not affiliated with or endorsed by Google or Microsoft. Use of their consent APIs is subject to their respective terms of service.
+This template is not affiliated with or endorsed by Google or Microsoft. Use of their consent APIs is subject to their respective terms of service. This template is provided "as is" under the Apache License 2.0 and does not constitute legal advice.
